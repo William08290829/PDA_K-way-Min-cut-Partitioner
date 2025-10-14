@@ -30,7 +30,7 @@ void initPartition2Way(HyperGraph& hg, double ratio, int oldGroupIdx, int newGro
 
     // 隨機打亂同等大小的 cell（避免固定排序偏差）
     // 給定種子
-    std::mt19937 seed(42);
+    std::mt19937 seed(0);
     for (size_t i = 0; i < idx.size();) {
         size_t j = i + 1;
         while (j < idx.size() && hg.cells[idx[j]]->size == hg.cells[idx[i]]->size) j++;
