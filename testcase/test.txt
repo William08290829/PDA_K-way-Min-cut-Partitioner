@@ -1,0 +1,23 @@
+NumCells 6
+Cell C1 10
+Cell C2 15
+Cell C3 12
+Cell C4 8
+Cell C5 20
+Cell C6 18
+
+NumNets 4
+Net N1 3
+Cell C1
+Cell C2
+Cell C3
+Net N2 2
+Cell C3
+Cell C4
+Net N3 3
+Cell C2
+Cell C4
+Cell C5
+Net N4 2
+Cell C5
+Cell C6
