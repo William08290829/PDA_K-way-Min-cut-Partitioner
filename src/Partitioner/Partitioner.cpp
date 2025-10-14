@@ -347,6 +347,12 @@ void Partitioner_k_way(HyperGraph& hg, int k) {
         std::cout << "=============================\n\n";
         FM_2Way(hg, 2, 3, 0.225, 0.275);
         std::cout << "2nd 2-way Pmax: " << hg.groups[0].Pmax << ", " << hg.groups[1].Pmax << "\n";
-
+        
+        // 再次優化
+        // 2-way 切分 (0,2)
+        std::cout << "===== 2nd Round Optimization =====\n";
+        FM_2Way(hg, 0, 2, 0.225, 0.275);
+        // 2-way 切分 (1,3)
+        FM_2Way(hg, 1, 3, 0.225, 0.275);
     }
 }
