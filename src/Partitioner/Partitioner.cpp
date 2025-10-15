@@ -10,7 +10,7 @@ static inline bool isBalanced(long long A_size, long long total_size, double rat
     return (A_size >= (total_size * ratio1)) && (A_size <= (total_size * ratio2));
 }
 
-void initPartition2Way(HyperGraph& hg, double ratio, int oldGroupIdx, int newGroupIdx, bool isInitial) {
+void initPartition2Way(HyperGraph& hg, int oldGroupIdx, int newGroupIdx, std::mt19937& seed, bool isInitial) {
     std::vector<int> idx;
     idx.reserve(hg.cells.size());
     for (size_t i = 0; i < hg.cells.size(); i++) {
@@ -30,7 +30,7 @@ void initPartition2Way(HyperGraph& hg, double ratio, int oldGroupIdx, int newGro
 
     // 隨機打亂同等大小的 cell（避免固定排序偏差）
     // 給定種子
-    std::mt19937 seed(0);
+    // std::mt19937 seed(261);
     for (size_t i = 0; i < idx.size();) {
         size_t j = i + 1;
         while (j < idx.size() && hg.cells[idx[j]]->size == hg.cells[idx[i]]->size) j++;
@@ -40,7 +40,7 @@ void initPartition2Way(HyperGraph& hg, double ratio, int oldGroupIdx, int newGro
 
     // idx: cell id 由大到小排序
     long long oldGroup_size = 0, newGroup_size = 0;
-    long long totalSize = hg.totalCellSize;
+    // long long totalSize = hg.totalCellSize;
     for (int i : idx) {
         Cell* c = hg.cells[i].get();
         const int w = c->size;
@@ -79,9 +79,6 @@ void initPartition2Way(HyperGraph& hg, double ratio, int oldGroupIdx, int newGro
 void buildBuckets2Way(HyperGraph& hg, int gA, int gB) {
 
     const int Pmax = setAllCellGainAndGetPmax(hg, gA, gB);  // Gain可能可以不用從新算，但Pmax需要
-    // 準備兩邊 bucket
-    // if ((int)hg.groups.size() <= std::max(gA, gB))
-    //     hg.groups.resize(std::max(gA, gB) + 1);
     
     hg.groups[gA].init(Pmax);
     hg.groups[gB].init(Pmax);
@@ -91,13 +88,7 @@ void buildBuckets2Way(HyperGraph& hg, int gA, int gB) {
         Cell* v = up.get();
         if (v->group != gA && v->group != gB) {
             continue;
-        }
-
-        // 夾在範圍內 (保險)
-        // if (v->gain >  hg.groups[v->group].Pmax) 
-        //     v->gain =  hg.groups[v->group].Pmax;
-        // if (v->gain < -hg.groups[v->group].Pmax) 
-        //     v->gain = -hg.groups[v->group].Pmax;
+        };
 
         // 插入自己目前所在 group 的桶
         hg.groups[v->group].insert(v);
@@ -295,12 +286,10 @@ void FM_2Way(HyperGraph& hg, int gA, int gB, double ratio1, double ratio2) {
     }
 }
 
-void Partitioner_k_way(HyperGraph& hg, int k) {
+void Partitioner_k_way(HyperGraph& hg, int k, std::mt19937& seed) {
     if (k == 2) {
         hg.groups.resize(2);
-        initPartition2Way(hg, 
-                         static_cast<double>(0.45 + 0.55)/2,
-                         0, 1, true);
+        initPartition2Way(hg, 0, 1, seed, true);
 
         std::cout << "===== Initial Partition =====\n";
         std::cout << "Group A size: " << hg.groups[0].size << "\n";
@@ -310,15 +299,16 @@ void Partitioner_k_way(HyperGraph& hg, int k) {
         std::cout << "=============================\n\n";
 
         FM_2Way(hg, 0, 1, 0.45, 0.55);
-        std::cout << "2-way Pmax: " << hg.groups[0].Pmax << "\n";
+        // std::cout << "2-way Pmax: " << hg.groups[0].Pmax << "\n";
+        std::cout << "\n";
+        std::cout << "[Partitioner] 2-way partition completed.\n";
+
     } else {    
         // 4-way
         hg.groups.resize(4);
 
         // 2-way 切分 (0,1)
-        initPartition2Way(hg, 
-                         static_cast<double>(0.45 + 0.55)/2,
-                         0, 1, true);
+        initPartition2Way(hg, 0, 1, seed, true);
         std::cout << "===== Initial Partition =====\n";
         std::cout << "Group A size: " << hg.groups[0].size << "\n";
         std::cout << "Group B size: " << hg.groups[1].size << "\n";
@@ -326,15 +316,11 @@ void Partitioner_k_way(HyperGraph& hg, int k) {
         std::cout << "Group B ratio: " << static_cast<double>(hg.groups[1].size) / hg.totalCellSize << "\n";
         std::cout << "=============================\n\n";
         FM_2Way(hg, 0, 1, 0.45, 0.55);
-        std::cout << "2-way Pmax: " << hg.groups[0].Pmax << "\n";
+        // std::cout << "2-way Pmax: " << hg.groups[0].Pmax << "\n";
         
         // 2-way 切分 (2,3)
-        initPartition2Way(hg,
-                         static_cast<double>(0.225 + 0.275)/2,
-                         0, 2);  
-        initPartition2Way(hg,
-                         static_cast<double>(0.225 + 0.275)/2,
-                         1, 3);
+        initPartition2Way(hg, 0, 2, seed, false);
+        initPartition2Way(hg, 1, 3, seed, false);
         std::cout << "===== Initial Partition =====\n";
         std::cout << "Group A size: " << hg.groups[0].size << "\n";
         std::cout << "Group B size: " << hg.groups[1].size << "\n";
@@ -354,5 +340,8 @@ void Partitioner_k_way(HyperGraph& hg, int k) {
         FM_2Way(hg, 0, 2, 0.225, 0.275);
         // 2-way 切分 (1,3)
         FM_2Way(hg, 1, 3, 0.225, 0.275);
+        
+        std::cout << "\n";
+        std::cout << "[Partitioner] 4-way partition completed.\n";
     }
 }

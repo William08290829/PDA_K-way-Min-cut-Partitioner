@@ -97,8 +97,6 @@ struct Group {
     // 將 cell 從一個 gain 桶移動到另一個 gain 桶 O(1)
     void moveToGain(Cell* c, int newGain) {
         remove(c);
-        // if (newGain > Pmax) newGain = Pmax;
-        // else if (newGain < -Pmax) newGain = -Pmax;
         c->gain = newGain;
         insert(c);
     }
@@ -130,7 +128,6 @@ struct HyperGraph {
     std::vector<std::unique_ptr<Net>>  nets;
 
     std::unordered_map<std::string, Cell*> strToCell;
-    // std::unordered_map<std::string, Net*>  strToNet;
 
     long long totalCellSize{0};
 

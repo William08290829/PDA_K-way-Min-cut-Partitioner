@@ -2,6 +2,8 @@
 #include "Parser/Parser.hpp"
 #include "Partitioner/Partitioner.hpp"
 #include "OutputWriter/OutputWriter.hpp"
+#include <iostream>
+#include <random>
 using namespace std;
 
 int main(int argc, char *argv[]) {
@@ -24,7 +26,8 @@ int main(int argc, char *argv[]) {
     std::cout << "Total nets:  " << hg.nets.size() << "\n";
     std::cout << "Total size:  " << hg.totalCellSize << "\n\n";
 
-    Partitioner_k_way(hg, argParser.k);
+    std::mt19937 seed(261);
+    Partitioner_k_way(hg, argParser.k, seed);
     writeOutputkWay(argParser.outputFile, hg, argParser.k);
     return 0;
 } 

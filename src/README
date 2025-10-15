@@ -1,0 +1,33 @@
+CS6135 VLSI Physical Design Automation – Homework 2: 𝒌-way Min-cut Partitioning
+====================================
+
+How to Compile
+-----
+```
+cd src
+make            # An executable file "hw2" will be generated in "HW2/bin".
+make clean      # If you want to remove it.
+```
+
+How to Run
+---
+Executable takes an input testcase, an output path, and partition count (2 or 4).
+
+- Usage:
+  ```
+  ./hw2 <input file> <output file> <number of partition>
+  ```
+- Example:
+  ```
+  ./hw2 ./testcase/public1.txt ./output/public1.2way.out 2
+  ```
+
+
+Utilities
+---------
+
+- `verifier/verify`: TA-provided checker. Example:
+  ```
+  .verifier/verify ./testcase/public1.txt ./output/public1.2way.out 2
+  ```
+

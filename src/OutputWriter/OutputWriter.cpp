@@ -63,6 +63,9 @@ void writeOutput2Way(const std::string& outPath, const HyperGraph& hg, bool sort
     fout << "GroupB " << GB.size() << "\n";
     for (const Cell* c : GB) fout << c->name << "\n";
 
+    // 輸出已寫入的檔案
+    std::cout << "[Writer] Output written to \"" << outPath << "\"\n";
+
 }
 
 void writeOutput4Way(const std::string& outPath, const HyperGraph& hg, bool sortNames = false) {
@@ -102,6 +105,8 @@ void writeOutput4Way(const std::string& outPath, const HyperGraph& hg, bool sort
 
     fout << "GroupD " << G3.size() << "\n";
     for (const Cell* c : G3) fout << c->name << "\n";
+
+    std::cout << "[Writer] Output written to \"" << outPath << "\"\n";
 }
 
 void writeOutputkWay(const std::string& outPath, const HyperGraph& hg, const int k) {

@@ -70,8 +70,6 @@ bool Parser::parse(const std::string& inputFile, HyperGraph& hg) {
         net->name = name;
 
         net->cells.reserve(pinCount);
-        // Net* netRawPtr = net.get(); // 取得裸指標以存入 map
-        // hg.netByName[name] = netRawPtr;
 
         // 讀取連接的 cell 名稱
         for (int j = 0; j < pinCount; j++) {
