@@ -1,8 +1,13 @@
 #include "Partitioner.hpp"
+#include "../Timer/Timer.hpp"
+#include "LegacyRandom.hpp"
 #include <iostream>
 #include <algorithm>
 #include <random>
 #include <cstdlib>
+
+static bool gVerbose = true;
+void setPartitionerVerbose(bool v) { gVerbose = v; }
 
 // 2-way: 0.45, 0.55
 // 4-way: 0.225, 0.275
@@ -34,7 +39,7 @@ void initPartition2Way(HyperGraph& hg, int oldGroupIdx, int newGroupIdx, std::mt
     for (size_t i = 0; i < idx.size();) {
         size_t j = i + 1;
         while (j < idx.size() && hg.cells[idx[j]]->size == hg.cells[idx[i]]->size) j++;
-        std::shuffle(idx.begin() + i, idx.begin() + j, seed);
+        legacyShuffle(idx.begin() + i, idx.begin() + j, seed);  // 不用 std::shuffle：其結果依 libstdc++ 版本而異
         i = j;
     }
 
@@ -189,8 +194,16 @@ Cell* getBaseCell(HyperGraph& hg, int gA, int gB, const double ratio1, const dou
         // 從 from 的bucketList由高到低掃，找到第一個cell可行的
         auto& gp = hg.groups[from];
         if (gp.empty()) return nullptr;
-        for (int p = gp.Pmax; p >= -gp.Pmax; --p) {
-            Node& head = gp.bucketList[gp.idx(p)];
+        // 從 maxIdx（最高非空 bucket 的上界）往下掃，順序與從 Pmax 開始掃完全相同；
+        // 掃描途中遇到最上面的空 bucket 就把 maxIdx 往下修正
+        bool atTop = true;
+        for (int i = gp.maxIdx; i >= 0; --i) {
+            Node& head = gp.bucketList[i];
+            if (!head.next) {
+                if (atTop) gp.maxIdx = i - 1;
+                continue;
+            }
+            atTop = false;
 
             for (Cell* c = static_cast<Cell*>(head.next); c; c = static_cast<Cell*>(c->next)) {
                 if (c->locked) continue;
@@ -276,32 +289,109 @@ int FM_2Way_pass(HyperGraph& hg, const int gA, const int gB, double ratio1, doub
 
 void FM_2Way(HyperGraph& hg, int gA, int gB, double ratio1, double ratio2) {
     int passCount = 0;
-    std::cout << "----FM 2-Way Optimization Start----\n";
+    if (gVerbose) std::cout << "----FM 2-Way Optimization Start----\n";
     while (true) {
         int maxPartialSum = FM_2Way_pass(hg, gA, gB, ratio1, ratio2);
-        std::cout << "----PASS " << passCount + 1 << " complete----\n";
-        std::cout << "Max Partial Sum: " << maxPartialSum << "\n";
+        if (gVerbose) {
+            std::cout << "----PASS " << passCount + 1 << " complete----\n";
+            std::cout << "Max Partial Sum: " << maxPartialSum << "\n";
+        }
         if (maxPartialSum <= 0) break;  // 無增益，結束
         passCount++;
     }
 }
 
-void Partitioner_k_way(HyperGraph& hg, int k, std::mt19937& seed) {
+
+// 丟棄輸出用的 stream（multi-start 第 2 次之後不印 log）
+static std::ostream& nullStream() {
+    static std::ostream ns(nullptr);
+    return ns;
+}
+
+int computeCutSize(const HyperGraph& hg, int k) {
+    int cut = 0;
+    for (const auto& up : hg.nets) {
+        const Net& n = *up;
+        int kinds = 0;
+        for (int g = 0; g < k; ++g)
+            if (n.countRef(g) > 0) ++kinds;
+        if (kinds >= 2) ++cut;
+    }
+    return cut;
+}
+
+std::vector<int> saveAssignment(const HyperGraph& hg) {
+    std::vector<int> assign(hg.cells.size());
+    for (size_t i = 0; i < hg.cells.size(); ++i) assign[i] = hg.cells[i]->group;
+    return assign;
+}
+
+void applyAssignment(HyperGraph& hg, const std::vector<int>& assign, int k) {
+    for (auto& up : hg.nets) {
+        Net& n = *up;
+        n.count[0] = n.count[1] = n.count[2] = n.count[3] = 0;
+    }
+    for (int g = 0; g < k; ++g) hg.groups[g].size = 0;
+    for (size_t i = 0; i < hg.cells.size(); ++i) {
+        Cell* c = hg.cells[i].get();
+        c->group = assign[i];
+        c->resetState();
+        hg.groups[c->group].size += c->size;
+        for (Net* n : c->nets) n->countRef(c->group)++;
+    }
+}
+
+void resetPartition(HyperGraph& hg, int k) {
+    for (auto& up : hg.nets) {
+        Net& n = *up;
+        n.count[0] = n.count[1] = n.count[2] = n.count[3] = 0;
+    }
+    for (auto& up : hg.cells) {
+        up->group = 0;
+        up->resetState();
+    }
+    for (int g = 0; g < k && g < (int)hg.groups.size(); ++g) hg.groups[g].size = 0;
+}
+
+// 用 2-way FM 依序優化每一對 group。FM 的 gain 只看這兩組，
+// 不一定等於整體 4-way cut 的變化，所以每做完一對就檢查整體 cut size，變差就還原。
+void refine4WayAllPairs(HyperGraph& hg, const Timer* timer, double deadlineSec) {
+    static const int pairs[6][2] = {{0, 1}, {2, 3}, {0, 2}, {1, 3}, {0, 3}, {1, 2}};
+    const int MaxRounds = 10;
+    int cur = computeCutSize(hg, 4);
+    for (int round = 0; round < MaxRounds; ++round) {
+        const int before = cur;
+        for (const auto& pr : pairs) {
+            if (timer && timer->totalElapsedSec() >= deadlineSec) return;
+            std::vector<int> snapshot = saveAssignment(hg);
+            FM_2Way(hg, pr[0], pr[1], 0.225, 0.275);
+            const int after = computeCutSize(hg, 4);
+            if (after > cur) applyAssignment(hg, snapshot, 4);
+            else cur = after;
+        }
+        if (gVerbose)
+            std::cout << "[Refine4Way] round " << round + 1 << ": cut " << before << " -> " << cur << "\n";
+        if (cur >= before) break;
+    }
+}
+
+void Partitioner_k_way(HyperGraph& hg, int k, std::mt19937& seed, const Timer* timer, double deadlineSec) {
+    std::ostream& log = gVerbose ? std::cout : nullStream();
     if (k == 2) {
         hg.groups.resize(2);
         initPartition2Way(hg, 0, 1, seed, true);
 
-        std::cout << "===== Initial Partition =====\n";
-        std::cout << "Group A size: " << hg.groups[0].size << "\n";
-        std::cout << "Group B size: " << hg.groups[1].size << "\n";
-        std::cout << "Group A ratio: " << static_cast<double>(hg.groups[0].size) / hg.totalCellSize << "\n";
-        std::cout << "Group B ratio: " << static_cast<double>(hg.groups[1].size) / hg.totalCellSize << "\n";
-        std::cout << "=============================\n\n";
+        log << "===== Initial Partition =====\n";
+        log << "Group A size: " << hg.groups[0].size << "\n";
+        log << "Group B size: " << hg.groups[1].size << "\n";
+        log << "Group A ratio: " << static_cast<double>(hg.groups[0].size) / hg.totalCellSize << "\n";
+        log << "Group B ratio: " << static_cast<double>(hg.groups[1].size) / hg.totalCellSize << "\n";
+        log << "=============================\n\n";
 
         FM_2Way(hg, 0, 1, 0.45, 0.55);
-        // std::cout << "2-way Pmax: " << hg.groups[0].Pmax << "\n";
-        std::cout << "\n";
-        std::cout << "[Partitioner] 2-way partition completed.\n";
+        // log << "2-way Pmax: " << hg.groups[0].Pmax << "\n";
+        log << "\n";
+        log << "[Partitioner] 2-way partition completed.\n";
 
     } else {    
         // 4-way
@@ -309,39 +399,42 @@ void Partitioner_k_way(HyperGraph& hg, int k, std::mt19937& seed) {
 
         // 2-way 切分 (0,1)
         initPartition2Way(hg, 0, 1, seed, true);
-        std::cout << "===== Initial Partition =====\n";
-        std::cout << "Group A size: " << hg.groups[0].size << "\n";
-        std::cout << "Group B size: " << hg.groups[1].size << "\n";
-        std::cout << "Group A ratio: " << static_cast<double>(hg.groups[0].size) / hg.totalCellSize << "\n";
-        std::cout << "Group B ratio: " << static_cast<double>(hg.groups[1].size) / hg.totalCellSize << "\n";
-        std::cout << "=============================\n\n";
+        log << "===== Initial Partition =====\n";
+        log << "Group A size: " << hg.groups[0].size << "\n";
+        log << "Group B size: " << hg.groups[1].size << "\n";
+        log << "Group A ratio: " << static_cast<double>(hg.groups[0].size) / hg.totalCellSize << "\n";
+        log << "Group B ratio: " << static_cast<double>(hg.groups[1].size) / hg.totalCellSize << "\n";
+        log << "=============================\n\n";
         FM_2Way(hg, 0, 1, 0.45, 0.55);
-        // std::cout << "2-way Pmax: " << hg.groups[0].Pmax << "\n";
+        // log << "2-way Pmax: " << hg.groups[0].Pmax << "\n";
         
         // 2-way 切分 (2,3)
         initPartition2Way(hg, 0, 2, seed, false);
         initPartition2Way(hg, 1, 3, seed, false);
-        std::cout << "===== Initial Partition =====\n";
-        std::cout << "Group A size: " << hg.groups[0].size << "\n";
-        std::cout << "Group B size: " << hg.groups[1].size << "\n";
-        std::cout << "Group C size: " << hg.groups[2].size << "\n";
-        std::cout << "Group D size: " << hg.groups[3].size << "\n";
-        std::cout << "Group A ratio: " << static_cast<double>(hg.groups[0].size) / hg.totalCellSize << "\n";
-        std::cout << "Group B ratio: " << static_cast<double>(hg.groups[1].size) / hg.totalCellSize << "\n";
-        std::cout << "Group C ratio: " << static_cast<double>(hg.groups[2].size) / hg.totalCellSize << "\n";
-        std::cout << "Group D ratio: " << static_cast<double>(hg.groups[3].size) / hg.totalCellSize << "\n";
-        std::cout << "=============================\n\n";
+        log << "===== Initial Partition =====\n";
+        log << "Group A size: " << hg.groups[0].size << "\n";
+        log << "Group B size: " << hg.groups[1].size << "\n";
+        log << "Group C size: " << hg.groups[2].size << "\n";
+        log << "Group D size: " << hg.groups[3].size << "\n";
+        log << "Group A ratio: " << static_cast<double>(hg.groups[0].size) / hg.totalCellSize << "\n";
+        log << "Group B ratio: " << static_cast<double>(hg.groups[1].size) / hg.totalCellSize << "\n";
+        log << "Group C ratio: " << static_cast<double>(hg.groups[2].size) / hg.totalCellSize << "\n";
+        log << "Group D ratio: " << static_cast<double>(hg.groups[3].size) / hg.totalCellSize << "\n";
+        log << "=============================\n\n";
         FM_2Way(hg, 2, 3, 0.225, 0.275);
-        std::cout << "2nd 2-way Pmax: " << hg.groups[0].Pmax << ", " << hg.groups[1].Pmax << "\n";
+        log << "2nd 2-way Pmax: " << hg.groups[0].Pmax << ", " << hg.groups[1].Pmax << "\n";
         
         // 再次優化
         // 2-way 切分 (0,2)
-        std::cout << "===== 2nd Round Optimization =====\n";
+        log << "===== 2nd Round Optimization =====\n";
         FM_2Way(hg, 0, 2, 0.225, 0.275);
         // 2-way 切分 (1,3)
         FM_2Way(hg, 1, 3, 0.225, 0.275);
         
-        std::cout << "\n";
-        std::cout << "[Partitioner] 4-way partition completed.\n";
+        // 全部 6 個組合再反覆優化（原本只做了 (C,D)、(A,C)、(B,D)）
+        refine4WayAllPairs(hg, timer, deadlineSec);
+
+        log << "\n";
+        log << "[Partitioner] 4-way partition completed.\n";
     }
 }

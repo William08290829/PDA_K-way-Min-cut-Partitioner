@@ -1,0 +1,19 @@
+# ===== Build artifacts =====
+*.o
+*.d
+bin/
+
+# ===== Logs =====
+*.log
+
+# ===== Documents =====
+# Personal report (contains student ID)
+CS6135_HW2_*_report.pdf
+CS6135_HW2_*_report.docx
+
+# ===== Editor / OS =====
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store

@@ -25,7 +25,7 @@ LIBS     :=
 # Output / Sources
 # =========================
 EXEC     := ../bin/hw2
-SRCS     := main.cpp Parser/Parser.cpp Partitioner/Partitioner.cpp OutputWriter/OutputWriter.cpp 
+SRCS     := main.cpp Parser/Parser.cpp Partitioner/Partitioner.cpp Partitioner/Multilevel.cpp OutputWriter/OutputWriter.cpp 
 OBJS     := $(SRCS:.cpp=.o)
 DEPS     := $(OBJS:.o=.d)
 

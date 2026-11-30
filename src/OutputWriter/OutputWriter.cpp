@@ -17,10 +17,10 @@ static inline int computeCutSize4Way(const HyperGraph& hg) {
     for (const auto& upN : hg.nets) {
         const Net& n = *upN.get();
         int kinds = 0;
-        if (n.countA > 0) ++kinds;
-        if (n.countB > 0) ++kinds;
-        if (n.countC > 0) ++kinds;
-        if (n.countD > 0) ++kinds;
+        if (n.count[0] > 0) ++kinds;
+        if (n.count[1] > 0) ++kinds;
+        if (n.count[2] > 0) ++kinds;
+        if (n.count[3] > 0) ++kinds;
         if (kinds >= 2) ++cut;
     }
     return cut;

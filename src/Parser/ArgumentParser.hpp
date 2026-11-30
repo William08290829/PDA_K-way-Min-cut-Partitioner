@@ -10,12 +10,20 @@ class ArgumentParser {
 public:
     std::string inputFile, outputFile;
     int k = -1;
+    int timeLimitSec = 100;   // -t <sec>：時間上限（預設 100 秒，與 spec 相同）
 
     bool argparse(int argc, char* argv[]) {
         int opt;
         // 允許"-h" 參數: 印出用法
-        while ((opt = getopt(argc, argv, "h")) != -1) {
+        while ((opt = getopt(argc, argv, "ht:")) != -1) {
             switch (opt) {
+                case 't':
+                    timeLimitSec = std::atoi(optarg);
+                    if (timeLimitSec <= 0) {
+                        std::cerr << "[Error] -t <sec> must be a positive integer.\n";
+                        return false;
+                    }
+                    break;
                 case 'h':
                 default:
                     printUsage(argv[0]);
@@ -44,7 +52,7 @@ public:
 
     // 印出用法
     static void printUsage(const char* prog_name) {
-        std::cerr << "Usage: " << prog_name << " <input file> <output file> <number of partitions>\n"
+        std::cerr << "Usage: " << prog_name << " [-t <time limit sec>] <input file> <output file> <number of partitions>\n"
                   << "Example:\n"
                   << "    " << prog_name << " ../testcase/public1.txt ../output/public1.2way.out 2\n";
     }
